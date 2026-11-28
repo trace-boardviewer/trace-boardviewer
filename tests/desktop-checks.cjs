@@ -2321,6 +2321,16 @@ test('native workspace, documents and shutdown gate through the IPC handlers', a
     await harness.invoke('trace:save-photo-alignment', boardFile, boardKeyOfFile, alignment);
     assert.deepEqual(JSON.parse(await fs.readFile(alignmentPath, 'utf8')), alignment);
     assert.deepEqual(plain(await harness.invoke('trace:load-photo-alignment', boardFile, boardKeyOfFile)), alignment);
+    const future = JSON.stringify({ ...alignment, version: 2 });
+    await fs.writeFile(alignmentPath, future);
+    await assert.rejects(harness.invoke('trace:load-photo-alignment', boardFile, boardKeyOfFile), /Unsupported alignment version/);
+    await assert.rejects(harness.invoke('trace:save-photo-alignment', boardFile, boardKeyOfFile, alignment), /Unsupported alignment version/);
+    assert.equal(await fs.readFile(alignmentPath, 'utf8'), future);
+    const relativeOnly = await harness.invoke('trace:locate-documents', boardFile, [
+      { id: 'top', path: '', relativePath: top.relativePath, kind: 'pdf', key: top.documentKey },
+    ]);
+    assert.equal(relativeOnly[0].status, 'moved');
+    assert.equal(relativeOnly[0].key, top.documentKey);
     const broken = { ...alignment, sides: { ...alignment.sides, bottom: { ...top, points: [] } } };
     await fs.writeFile(alignmentPath, JSON.stringify(broken));
     assert.deepEqual(plain(await harness.invoke('trace:load-photo-alignment', boardFile, boardKeyOfFile)), { ...alignment, sides: { top } });

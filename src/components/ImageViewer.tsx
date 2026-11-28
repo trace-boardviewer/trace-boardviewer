@@ -1,5 +1,5 @@
-import { drawAlignmentMarkers, drawLinkedCursor, PhotoLinkContext } from './photo-link';
-import { useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { drawAlignmentMarkers, drawLinkedCursor, noCameraSubscription, noCameraTarget, PhotoLinkContext } from './photo-link';
+import { useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import {
   Bookmark as BookmarkIcon, Check, Eraser, Hand, ImageOff, LoaderCircle, Maximize2, MapPin, MoveHorizontal, PanelRight, Pencil, Ruler,
@@ -415,7 +415,11 @@ export function ImageViewer(props: ImageViewerProps & ImageDraftProps) {
   // ---------------------------------------------------------------------------------------------
 
   const cancelAnimation = () => { const L = live.current; if (L.anim) { cancelAnimationFrame(L.anim); L.anim = 0; } };
-  const commitView = (next: ViewState) => { live.current.view = next; schedule(true); };
+  const commitView = (next: ViewState) => {
+    photoLinkRef.current?.cursor?.move('document', null);
+    live.current.view = next;
+    schedule(true);
+  };
   const animateTo = (target: ViewState) => {
     const L = live.current;
     cancelAnimation();
@@ -838,7 +842,8 @@ export function ImageViewer(props: ImageViewerProps & ImageDraftProps) {
     return linkedCursor?.subscribe(schedulePaint);
   }, [linkedCursor]);
 
-  const linkedCamera = photoLink?.documentTarget;
+  const incomingCamera = photoLink?.cameras?.document;
+  const linkedCamera = useSyncExternalStore(incomingCamera?.subscribe ?? noCameraSubscription, incomingCamera?.get ?? noCameraTarget, noCameraTarget);
   useLayoutEffect(() => {
     const L = live.current;
     if (!linkedCamera || !L.doc) return;

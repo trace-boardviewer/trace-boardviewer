@@ -6,7 +6,7 @@ import type { ViewSide } from '../../lib/types';
 import { fitPhotoAlignment, type AlignmentFile, type PhotoAlignment } from '../../lib/photo-alignment';
 import { MAX_POINTS } from '../../lib/overlay/fit';
 import { mapBoardToImage, mapImageToBoard, type Correspondence } from '../../lib/overlay/registration';
-import { createLinkedCursor, type BoardLinkCamera, type LinkCamera, type PhotoLink } from '../photo-link';
+import { createCameraLink, createLinkedCursor, type PhotoLink } from '../photo-link';
 import { useUi } from './ui-context';
 
 interface Draft {
@@ -23,9 +23,7 @@ export function usePhotoAlignment(api: WorkspaceApi, side: ViewSide, doc: Docume
   const [loaded, setLoaded] = useState<{ identity: string; file: AlignmentFile | null }>();
   const [draft, setDraft] = useState<Draft>();
   const [saveError, setSaveError] = useState(false);
-  const [boardTarget, setBoardTarget] = useState<BoardLinkCamera>();
   const [jump, setJump] = useState<{ identity: string; id: string; side: ViewSide; page: number }>();
-  const [documentTarget, setDocumentTarget] = useState<{ id: string; camera: LinkCamera }>();
   const docId = doc?.record.id;
   const docKey = doc?.record.key;
   const eligible = visible && doc?.status === 'ready' && (doc.record.kind === 'image' || doc.record.kind === 'pdf');
@@ -44,7 +42,7 @@ export function usePhotoAlignment(api: WorkspaceApi, side: ViewSide, doc: Docume
 
   useEffect(() => {
     let live = true;
-    setDraft(undefined); setSaveError(false); setBoardTarget(undefined); setDocumentTarget(undefined);
+    setDraft(undefined); setSaveError(false);
     const load = boardKey && boardPath ? window.traceDesktop?.loadPhotoAlignment?.(boardPath, boardKey) : undefined;
     void Promise.resolve(load).then(
       result => { if (live) setLoaded({ identity, file: result ?? null }); },
@@ -56,8 +54,6 @@ export function usePhotoAlignment(api: WorkspaceApi, side: ViewSide, doc: Docume
   const selected = eligible && draft?.side === side && draft.documentKey === docKey ? draft : undefined;
   useEffect(() => {
     setDraft(undefined);
-    setBoardTarget(undefined);
-    setDocumentTarget(undefined);
   }, [side, docId, docKey, visible]);
   useEffect(() => {
     pageRef.current = docId && doc?.record.kind === 'pdf' ? actions.cameraOf(docId).page ?? 1 : 0;
@@ -87,7 +83,7 @@ export function usePhotoAlignment(api: WorkspaceApi, side: ViewSide, doc: Docume
     const sides = { ...file?.sides };
     if (entry === null) delete sides[side];
     else if (entry) sides[side] = entry;
-    const next: AlignmentFile = { version: 1, boardKey, enabled, sides };
+    const next: AlignmentFile = { version: 1, boardKey, enabled: enabled && !!(sides.top || sides.bottom), sides };
     setLoaded({ identity, file: next });
     const serial = ++saving.current;
     const write = boardPath ? window.traceDesktop?.savePhotoAlignment?.(boardPath, boardKey, next) : undefined;
@@ -104,6 +100,8 @@ export function usePhotoAlignment(api: WorkspaceApi, side: ViewSide, doc: Docume
   const readyOnPage = linked && active?.page === currentPage;
   const cursor = useMemo(() => readyOnPage && registration ? createLinkedCursor(registration) : undefined,
     [readyOnPage, registration, identity, docId, side]);
+  const cameras = useMemo(() => cursor ? createCameraLink() : undefined, [cursor]);
+  useEffect(() => () => cameras?.cancel(), [cameras]);
   const points = selected?.points ?? (eligible && active?.documentKey === docKey ? active?.points : undefined) ?? [];
   const link: PhotoLink | null = eligible ? {
     picking: !!selected,
@@ -118,15 +116,13 @@ export function usePhotoAlignment(api: WorkspaceApi, side: ViewSide, doc: Docume
     boardPoints: [...points.map(pair => pair.board), ...(selected?.pending ? [selected.pending] : [])],
     documentPoints: points.map(pair => pair.image),
     pointPage: selected?.page ?? active?.page ?? 0,
-    boardTarget: readyOnPage ? boardTarget : undefined,
+    cameras,
     documentJump: linked && jump?.identity === identity && jump.id === docId && jump.side === side ? jump : undefined,
-    documentTarget: linked && documentTarget?.id === docId ? documentTarget?.camera : undefined,
     boardMoved(camera) {
       if (!readyOnPage || !registration || camera.side !== side || !docId) return;
       const point = mapBoardToImage(registration, camera.point);
       if (point && active) {
-        setBoardTarget(undefined);
-        setDocumentTarget({ id: docId, camera: { point, zoom: camera.zoom / registration.linear.pixelsPerMm, page: active.page } });
+        cameras?.sendDocument({ point, zoom: camera.zoom / registration.linear.pixelsPerMm, page: active.page });
       }
     },
     syncKey: readyOnPage ? JSON.stringify([identity, side, docId, active?.page]) : undefined,
@@ -134,26 +130,23 @@ export function usePhotoAlignment(api: WorkspaceApi, side: ViewSide, doc: Docume
       if (pageRef.current !== page) {
         pageRef.current = page;
         setCurrentPage(page);
-        setDocumentTarget(undefined);
-        setBoardTarget(undefined);
+        cameras?.cancel();
       }
     },
     documentMoved(camera) {
       if (!linked || !registration || camera.page !== active?.page) return;
       const point = mapImageToBoard(registration, camera.point);
       if (point) {
-        setDocumentTarget(undefined);
-        setBoardTarget({ point, zoom: camera.zoom * registration.linear.pixelsPerMm, page: camera.page, side });
+        cameras?.sendBoard({ point, zoom: camera.zoom * registration.linear.pixelsPerMm, page: camera.page, side });
       }
     },
   } : null;
 
   return {
-    link, fit, draft: selected, ready: ready && !!eligible, active, enabled: !!file?.enabled, paused: !!file?.enabled && !readyOnPage,
+    link, fit, draft: selected, ready: ready && !!eligible, active: visible ? active : undefined, hasAlignment: visible && !!(file?.sides.top || file?.sides.bottom), enabled: !!file?.enabled, paused: visible && !!file?.enabled && !readyOnPage,
     saveError,
     start() {
       if (!docKey) return;
-      setBoardTarget(undefined); setDocumentTarget(undefined);
       const page = pageRef.current;
       setDraft({ side, documentKey: docKey, page, points: active?.documentKey === docKey && active.page === page ? active.points : [] });
     },
@@ -164,17 +157,17 @@ export function usePhotoAlignment(api: WorkspaceApi, side: ViewSide, doc: Docume
       save(true, { documentKey: selected.documentKey, relativePath: doc.record.relativePath, page: selected.page, points: selected.points });
       setDraft(undefined);
     },
-    toggle() { setBoardTarget(undefined); setDocumentTarget(undefined); save(!file?.enabled, undefined); },
+    toggle() { save(!file?.enabled, undefined); },
     clear() { save(!!file?.enabled, null); },
   };
 }
 
 export function PhotoAlignmentControls({ alignment }: { alignment: ReturnType<typeof usePhotoAlignment> }) {
   const { t, fmt } = useUi();
-  const { draft, fit, ready, active, paused, enabled, saveError } = alignment;
-  if (!ready && !saveError) return null;
+  const { draft, fit, ready, active, hasAlignment, paused, enabled, saveError } = alignment;
+  if (!ready && !hasAlignment && !saveError) return null;
   return <div className="wsp-toolbar wsp-photo-alignment">
-    {ready && (draft ? <>
+    {draft ? <>
       <span role="status">{t(draft.pending ? 'alignment.pickDocument' : 'alignment.pickBoard', { count: draft.points.length + 1 })}</span>
       <button type="button" className="outline-button" onClick={alignment.undo} disabled={!draft.pending && !draft.points.length}>{t('alignment.undo')}</button>
       <button type="button" className="outline-button" onClick={alignment.cancel}>{t('common.cancel')}</button>
@@ -183,13 +176,13 @@ export function PhotoAlignmentControls({ alignment }: { alignment: ReturnType<ty
         {fit.warnings.some(w => w.code === 'POOR_FIT' || w.code === 'MIRROR_SUSPECTED') && <> {t('alignment.review')}</>}</span>}
       {!fit && draft.points.length >= 3 && <span role="status">{t('alignment.spread')}</span>}
     </> : <>
-      <button type="button" className="outline-button" onClick={alignment.start}>{t('alignment.start')}</button>
-      {active && <>
+      {ready && <button type="button" className="outline-button" onClick={alignment.start}>{t('alignment.start')}</button>}
+      {hasAlignment &&
         <button type="button" className="outline-button" aria-pressed={enabled} onClick={alignment.toggle}>{enabled ? <Link2 size={15} /> : <Unlink size={15} />}{t('alignment.sync')}</button>
-        <button type="button" className="outline-button" onClick={alignment.clear}>{t('alignment.clear')}</button>
-      </>}
+      }
+      {active && <button type="button" className="outline-button" onClick={alignment.clear}>{t('alignment.clear')}</button>}
       {paused && <span role="status">{t('alignment.paused')}</span>}
-    </>)}
+    </>}
     {saveError && <span role="status">{t('alignment.sessionOnly')}</span>}
   </div>;
 }

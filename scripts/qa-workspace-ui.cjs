@@ -805,7 +805,7 @@ const scenarios = {
       await page.click('[data-testid=split-toggle]');
       const alignment = page.locator('.wsp-photo-alignment');
       const boardCanvas = page.locator('[data-testid=board-pane] canvas').first();
-      const captureAlignment = async number => {
+      const captureAlignment = async (number, offsetY = 0) => {
         await alignment.getByRole('button', { name: 'Align with board' }).click();
         const points = [[100, 120], [225, 120], [100, 220]];
         const board = await boardCanvas.boundingBox();
@@ -816,7 +816,7 @@ const scenarios = {
         const origin = { x: Math.max(pdfBox.x, scroller.x), y: Math.max(pdfBox.y, scroller.y) };
         for (const [x, y] of points) {
           await page.mouse.click(board.x + x, board.y + y);
-          await page.mouse.click(origin.x + x, origin.y + y);
+          await page.mouse.click(origin.x + x, origin.y + y + offsetY);
         }
         check(`alignment: three pairs were accepted on PDF page ${number}`, await alignment.getByRole('button', { name: 'Save', exact: true }).isEnabled());
         await alignment.getByRole('button', { name: 'Save', exact: true }).click({ timeout: 3000 });
@@ -837,6 +837,21 @@ const scenarios = {
       await alignment.getByRole('button', { name: 'Sync views' }).hover();
       await cursor.waitFor({ state: 'detached' });
       check('alignment: the linked cursor disappears when the pointer leaves', true);
+      const pdfLandmark = await page.locator('.trace-alignment-marker').first().boundingBox();
+      await page.mouse.move(pdfLandmark.x + pdfLandmark.width / 2, pdfLandmark.y + pdfLandmark.height / 2);
+      const expectBoardCursor = expected => {
+        const canvas = document.querySelector('.board-canvas-overlay');
+        const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] === 125 && pixels[i + 1] === 232 && pixels[i + 2] === 255 && pixels[i + 3] === 255) return expected;
+        }
+        return !expected;
+      };
+      await page.waitForFunction(expectBoardCursor, true);
+      await page.locator('.pdfv-scroller').evaluate(scroller => { scroller.scrollTop += 24; });
+      await page.waitForFunction(expectBoardCursor, false);
+      check('alignment: PDF scrolling clears the stale board crosshair under a stationary pointer', true);
+
       const pdfZoomBefore = Number(await page.locator('.pdfv').getAttribute('data-zoom'));
       await boardCanvas.hover();
       await page.mouse.wheel(0, -150);
@@ -861,6 +876,20 @@ const scenarios = {
       await page.click('[data-testid=side-bottom]');
       await page.waitForFunction(() => document.querySelector('.pdfv')?.dataset.page === '2');
       check('alignment: flipping the board recalls the matching PDF page', true);
+      await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('.pdfv')?.dataset.page === '1');
+      await captureAlignment(1, 35);
+      const firstMarkerY = () => page.locator('.trace-alignment-marker').first().evaluate(marker =>
+        parseFloat(marker.style.top) / Number(marker.closest('.pdfv').dataset.zoom));
+      const bottomRegion = await firstMarkerY();
+      await page.click('[data-testid=side-top]');
+      const topRegion = await firstMarkerY();
+      await page.click('[data-testid=side-bottom]');
+      const bottomAgain = await firstMarkerY();
+      check('alignment: two sides on the same PDF page retain their own landmarks',
+        Math.abs(bottomRegion - topRegion) > 10 && Math.abs(bottomRegion - bottomAgain) < 1 &&
+        await page.locator('.pdfv').getAttribute('data-page') === '1', { bottomRegion, topRegion, bottomAgain });
+
       await page.close();
       return;
     }

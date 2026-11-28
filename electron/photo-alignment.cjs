@@ -25,24 +25,32 @@ function clean(raw, boardKey) {
   return { version: 1, boardKey, enabled: raw.enabled === true, sides };
 }
 
-async function load(sidecar, key) {
+async function read(sidecar) {
   try {
     const handle = await fs.open(sidecar, O_RDONLY | (O_NONBLOCK ?? 0) | (O_NOFOLLOW ?? 0));
     try {
       const stat = await handle.stat();
-      if (!stat.isFile() || stat.size > limit) return null;
+      if (!stat.isFile() || stat.size > limit) throw new Error('Unreadable alignment file');
       const buffer = await readBounded(handle, stat.size, limit);
-      return clean(JSON.parse(buffer.toString('utf8')), key);
+      return { value: JSON.parse(buffer.toString('utf8')) };
     } finally { await handle.close(); }
   } catch (error) {
-    if (error.code === 'ENOENT' || error instanceof SyntaxError) return null;
+    if (error.code === 'ENOENT') return null;
     throw error;
   }
+}
+
+async function load(sidecar, key) {
+  const existing = await read(sidecar);
+  if (!existing) return null;
+  if (existing.value?.version !== 1) throw new Error('Unsupported alignment version');
+  return clean(existing.value, key);
 }
 
 async function save(sidecar, key, raw) {
   const record = clean(raw, key);
   if (!record) throw new Error('Invalid alignment');
+  await load(sidecar, key); // Preserve files that this version cannot read, even if the renderer did not load them first.
   const temp = `${sidecar}.${randomUUID()}.tmp`;
   try {
     const handle = await fs.open(temp, 'wx', 0o600);

@@ -19,7 +19,7 @@ import {
 } from './pdf-layout';
 import type { IndexRange, PageBox, PageLayout, Point, ScrollAnchor, Size } from './pdf-layout';
 import type { DocRect, PdfViewerProps, ViewerCamera, ViewerHighlight, ViewerProbeRegion, ViewerRotation } from './viewer-contracts';
-import { PhotoLinkContext, type PhotoLink } from './photo-link';
+import { noCameraSubscription, noCameraTarget, PhotoLinkContext, type PhotoLink } from './photo-link';
 import './pdf-viewer.css';
 
 const PAGE_GAP = 12;
@@ -460,7 +460,7 @@ const PageInteractive = memo(function PageInteractive({ box, rotation, zoom, wid
 function PdfLinkedCursor({ cursor, box, rotation, zoom }: {
   cursor: NonNullable<PhotoLink['cursor']>; box: PageBox; rotation: ViewerRotation; zoom: number;
 }) {
-  const current = useSyncExternalStore(cursor.subscribe, cursor.get);
+  const current = useSyncExternalStore(cursor.subscribe, cursor.get, cursor.get);
   if (current?.source !== 'board') return null;
   const { x, y } = current.point;
   if (x < 0 || y < 0 || x > box.width || y > box.height) return null;
@@ -859,6 +859,7 @@ function ReadyViewer(props: PdfViewerProps & { handle: PdfHandle; snapshot: PdfS
     touchCamera();
   }, [touchCamera]);
   const onScroll = useCallback(() => {
+    photoLinkRef.current?.cursor?.move('document', null);
     if (frame.current) return;
     frame.current = requestAnimationFrame(() => { frame.current = 0; syncFromScroll(); });
   }, [syncFromScroll]);
@@ -984,7 +985,8 @@ function ReadyViewer(props: PdfViewerProps & { handle: PdfHandle; snapshot: PdfS
     goToPage(linkedJump.page, { instant: true });
   }, [linkedJump, goToPage]);
 
-  const linkedCamera = photoLink?.documentTarget;
+  const incomingCamera = photoLink?.cameras?.document;
+  const linkedCamera = useSyncExternalStore(incomingCamera?.subscribe ?? noCameraSubscription, incomingCamera?.get ?? noCameraTarget, noCameraTarget);
   useLayoutEffect(() => {
     if (!linkedCamera || linkedCamera.page < 1) return;
     following.current = true;

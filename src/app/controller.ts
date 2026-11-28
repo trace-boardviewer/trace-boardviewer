@@ -784,10 +784,41 @@ class Controller {
     this.ws = manifest;
     this.createSaver(generation, payload.key);
     this.syncManifest();
-    if (manifest.documents.length === 0) return;
-    for (const record of manifest.documents) this.entries.set(record.id, this.newEntry('loading'));
-    this.refreshDocuments();
-    await this.locateDocuments(generation, payload.path);
+    if (manifest.documents.length > 0) {
+      for (const record of manifest.documents) this.entries.set(record.id, this.newEntry('loading'));
+      this.refreshDocuments();
+      await this.locateDocuments(generation, payload.path);
+    }
+    if (generation === this.generation) await this.restoreAlignedDocuments(generation, payload.path, payload.key);
+  }
+
+  private async restoreAlignedDocuments(generation: number, boardPath: string, key: string): Promise<void> {
+    const desktop = this.desktop;
+    if (!desktop?.loadPhotoAlignment || !this.ws) return;
+    try {
+      const file = await desktop.loadPhotoAlignment(boardPath, key);
+      if (!file || generation !== this.generation || !this.ws) return;
+      const attachedKeys = new Set(this.ws.documents.map(doc => doc.key));
+      const requests = (['top', 'bottom'] as const).flatMap(side => {
+        const alignment = file.sides[side];
+        if (!alignment?.relativePath || attachedKeys.has(alignment.documentKey)) return [];
+        const kind = alignment.page === 0 ? 'image' as const : 'pdf' as const;
+        // No absolute fallback: the native resolver constrains relative results to the board directory.
+        return [{ id: side, path: '', relativePath: alignment.relativePath, kind, key: alignment.documentKey }];
+      });
+      if (!requests.length) return;
+      const located = await desktop.locateDocuments(boardPath, requests);
+      for (const result of located) {
+        if (generation !== this.generation) return;
+        const request = requests.find(item => item.id === result.id);
+        if (!request || result.status !== 'moved' || !result.path || result.key !== request.key ||
+            this.ws?.documents.some(doc => doc.key === request.key)) continue;
+        try {
+          const payload = await desktop.readDocument(result.path, { kinds: [request.kind] });
+          if (payload.key === request.key) this.attachOne(generation, payload);
+        } catch { /* The file may have disappeared or changed after the lookup. */ }
+      }
+    } catch { /* The alignment toolbar reports unreadable sidecars. */ }
   }
 
   private createSaver(generation: number, boardKey: string): void {

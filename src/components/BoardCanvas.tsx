@@ -177,9 +177,9 @@ function BoardCanvas(props: BoardCanvasProps) {
     emitCamera();
   }, [emitCamera]);
   /** Marks a user-driven view change; the view is reported after it has been idle for CAMERA_IDLE_MS. */
-  const touchCamera = useCallback(() => {
+  const touchCamera = useCallback((forward = true) => {
     const view = targetViewRef.current ?? viewRef.current;
-    if (photoLinkRef.current) photoLinkRef.current.boardMoved({ point: view.center, zoom: view.scale, side: view.mirrored ? 'bottom' : 'top', page: 0 });
+    if (forward) photoLinkRef.current?.boardMoved({ point: view.center, zoom: view.scale, side: view.mirrored ? 'bottom' : 'top', page: 0 });
     touchedRef.current = true;
     cameraBoardRef.current = propsRef.current.board;
     if (cameraTimerRef.current !== null) window.clearTimeout(cameraTimerRef.current);
@@ -188,6 +188,7 @@ function BoardCanvas(props: BoardCanvasProps) {
 
   const moveView = useCallback((next: ViewTransform, animate = false, user = true) => {
     stopAnimation();
+    photoLinkRef.current?.cursor?.move('board', null);
     clearHover();
     const previous = viewRef.current;
     if (user) { targetViewRef.current = next; touchCamera(); }
@@ -406,17 +407,17 @@ function BoardCanvas(props: BoardCanvasProps) {
     return linkedCursor?.subscribe(requestOverlay);
   }, [linkedCursor, requestOverlay]);
 
-  const linkedCamera = photoLink?.boardTarget;
   useEffect(() => { requestOverlay(); }, [photoLink?.boardPoints, requestOverlay]);
-  useEffect(() => {
+  const incomingCamera = photoLink?.cameras?.board;
+  useEffect(() => incomingCamera?.subscribe(() => {
+    const linkedCamera = incomingCamera.get();
     if (!linkedCamera || linkedCamera.side !== props.side) return;
-    if (cameraTimerRef.current !== null) window.clearTimeout(cameraTimerRef.current);
-    cameraTimerRef.current = null;
     const { rotation } = viewRef.current;
     const view = cameraToView({ x: linkedCamera.point.x, y: linkedCamera.point.y, zoom: linkedCamera.zoom, rotation, side: props.side });
     targetViewRef.current = view;
     moveView(view, false, false);
-  }, [linkedCamera, props.side, moveView]);
+    touchCamera(false);
+  }), [incomingCamera, props.side, moveView, touchCamera]);
 
   // Restore the stored view of this board instead of the automatic fit (declared after the fit effects so it wins within one commit).
   const initialCamera = props.initialCamera ?? null;
