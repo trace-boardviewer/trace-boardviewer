@@ -161,5 +161,16 @@
   "workspace.locate.plain": "A dokumentumokat nem lehetett megtalálni.",
   "workspace.locate.attached": "A csatolt dokumentumokat nem lehetett megtalálni.",
   "workspace.relink.done": "Újracsatolva: „{name}”.",
-  "workspace.changed.accepted": "Most a módosult fájlt használjuk ehhez: „{name}”. A könyvjelzők és a jegyzetek megmaradtak, a kalibráció törlődött."
+  "workspace.changed.accepted": "Most a módosult fájlt használjuk ehhez: „{name}”. A könyvjelzők és a jegyzetek megmaradtak, a kalibráció törlődött.",
+  "alignment.start": "Igazítás a panelhez",
+  "alignment.sync": "Nézetek szinkronizálása",
+  "alignment.clear": "Igazítás törlése",
+  "alignment.undo": "Pont visszavonása",
+  "alignment.pickBoard": "Jelölje ki a(z) {count}. pontot a panelen",
+  "alignment.pickDocument": "Jelölje ki a(z) {count}. pontot a dokumentumban",
+  "alignment.error": "Igazítási hiba: {error} mm",
+  "alignment.review": "Ellenőrizze, hogy a pontok megfelelnek egymásnak.",
+  "alignment.spread": "Ossza el a pontokat a panelen.",
+  "alignment.paused": "Szinkronizálás szünetel",
+  "alignment.sessionOnly": "Az igazítás nem menthető a panel mellé. A változtatások erre a munkamenetre megmaradnak."
 }

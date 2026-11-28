@@ -161,5 +161,16 @@
   "workspace.locate.plain": "Dokumenty sa nepodarilo nájsť.",
   "workspace.locate.attached": "Pripojené dokumenty sa nepodarilo nájsť.",
   "workspace.relink.done": "Znova pripojené: „{name}“.",
-  "workspace.changed.accepted": "Teraz sa používa zmenený súbor pre „{name}“. Záložky a poznámky sa zachovali; kalibrácia bola vymazaná."
+  "workspace.changed.accepted": "Teraz sa používa zmenený súbor pre „{name}“. Záložky a poznámky sa zachovali; kalibrácia bola vymazaná.",
+  "alignment.start": "Zarovnať s doskou",
+  "alignment.sync": "Synchronizovať zobrazenia",
+  "alignment.clear": "Vymazať zarovnanie",
+  "alignment.undo": "Vrátiť bod",
+  "alignment.pickBoard": "Vyberte bod {count} na doske",
+  "alignment.pickDocument": "Vyberte bod {count} v dokumente",
+  "alignment.error": "Chyba zarovnania: {error} mm",
+  "alignment.review": "Skontrolujte, či si body zodpovedajú.",
+  "alignment.spread": "Rozmiestnite body po doske.",
+  "alignment.paused": "Synchronizácia pozastavená",
+  "alignment.sessionOnly": "Zarovnanie sa nepodarilo uložiť vedľa dosky. Zmeny sú dostupné v tejto relácii."
 }

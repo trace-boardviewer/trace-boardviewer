@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { Board, BoardComponent, BoardPin, CanvasStatus, Language, ViewCommand, ViewSide } from '../lib/types';
 import { createTranslator } from '../lib/i18n';
@@ -16,7 +16,8 @@ import { Canvas2DBoardRenderer } from './board-render-2d';
 import type { Layer2D } from './board-render-2d';
 import type { BoardRenderState, RenderStats } from './board-renderer';
 import { buildBoardScene } from './board-scene';
-import { bitmapSize, canvasToBoard, fullPane, paneAt } from './board-view';
+import { drawAlignmentMarkers, drawLinkedCursor, PhotoLinkContext } from './photo-link';
+import { bitmapSize, boardToCanvas, canvasToBoard, fullPane, paneAt } from './board-view';
 import type { BoardPane } from './board-view';
 
 export interface BoardCanvasProps {
@@ -78,6 +79,8 @@ interface CanvasDimensions { width: number; height: number; dpr: number }
  */
 function BoardCanvas(props: BoardCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const photoLink = useContext(PhotoLinkContext);
+  const photoLinkRef = useRef(photoLink); photoLinkRef.current = photoLink;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<Canvas2DBoardRenderer | null>(null);
@@ -174,7 +177,9 @@ function BoardCanvas(props: BoardCanvasProps) {
     emitCamera();
   }, [emitCamera]);
   /** Marks a user-driven view change; the view is reported after it has been idle for CAMERA_IDLE_MS. */
-  const touchCamera = useCallback(() => {
+  const touchCamera = useCallback((forward = true) => {
+    const view = targetViewRef.current ?? viewRef.current;
+    if (forward) photoLinkRef.current?.boardMoved({ point: view.center, zoom: view.scale, side: view.mirrored ? 'bottom' : 'top', page: 0 });
     touchedRef.current = true;
     cameraBoardRef.current = propsRef.current.board;
     if (cameraTimerRef.current !== null) window.clearTimeout(cameraTimerRef.current);
@@ -183,6 +188,7 @@ function BoardCanvas(props: BoardCanvasProps) {
 
   const moveView = useCallback((next: ViewTransform, animate = false, user = true) => {
     stopAnimation();
+    photoLinkRef.current?.cursor?.move('board', null);
     clearHover();
     const previous = viewRef.current;
     if (user) { targetViewRef.current = next; touchCamera(); }
@@ -247,6 +253,19 @@ function BoardCanvas(props: BoardCanvasProps) {
     }
     // Hover, measurement and the selection pulse never repaint the board or net.
     const stats = renderer.render('overlay', list, state);
+    const markerPoints = photoLinkRef.current?.boardPoints;
+    const cursor = photoLinkRef.current?.cursor?.get();
+    const ctx = markerPoints?.length || cursor?.source === 'document' ? overlay.getContext('2d') : null;
+    if (ctx) {
+      const { width, height } = dimensionsRef.current;
+      if (width > 0 && height > 0) {
+        ctx.save();
+        ctx.setTransform(overlay.width / width, 0, 0, overlay.height / height, 0, 0);
+        if (markerPoints?.length) drawAlignmentMarkers(ctx, markerPoints, point => boardToCanvas(list[0], point));
+        if (cursor?.source === 'document') drawLinkedCursor(ctx, boardToCanvas(list[0], cursor.point));
+        ctx.restore();
+      }
+    }
     if (stats) current.onRender?.(stats);
     if (selectionPulse < 1 && current.selectedComponentId) requestOverlay();
   };
@@ -324,7 +343,7 @@ function BoardCanvas(props: BoardCanvasProps) {
   useEffect(() => {
     const flipped = viewRef.current.mirrored !== (props.side === 'bottom');
     viewRef.current = { ...viewRef.current, mirrored: props.side === 'bottom' };
-    if (flipped) touchCamera(); // the viewed side is part of the stored camera; a restore or a new board already carries its own
+    if (flipped) { targetViewRef.current = viewRef.current; touchCamera(); } // the viewed side is part of the stored camera; a restore or a new board already carries its own
     const { width, height } = dimensionsRef.current;
     fitScaleRef.current = fitView(props.board.bounds, width, height, viewRef.current.rotation, props.side === 'bottom').scale;
     clearHover();
@@ -382,6 +401,24 @@ function BoardCanvas(props: BoardCanvasProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.viewCommand?.nonce, moveView]);
 
+  const linkedCursor = photoLink?.cursor;
+  useEffect(() => {
+    requestOverlay();
+    return linkedCursor?.subscribe(requestOverlay);
+  }, [linkedCursor, requestOverlay]);
+
+  useEffect(() => { requestOverlay(); }, [photoLink?.boardPoints, requestOverlay]);
+  const incomingCamera = photoLink?.cameras?.board;
+  useEffect(() => incomingCamera?.subscribe(() => {
+    const linkedCamera = incomingCamera.get();
+    if (!linkedCamera || linkedCamera.side !== props.side) return;
+    const { rotation } = viewRef.current;
+    const view = cameraToView({ x: linkedCamera.point.x, y: linkedCamera.point.y, zoom: linkedCamera.zoom, rotation, side: props.side });
+    targetViewRef.current = view;
+    moveView(view, false, false);
+    touchCamera(false);
+  }), [incomingCamera, props.side, moveView, touchCamera]);
+
   // Restore the stored view of this board instead of the automatic fit (declared after the fit effects so it wins within one commit).
   const initialCamera = props.initialCamera ?? null;
   useEffect(() => {
@@ -395,6 +432,12 @@ function BoardCanvas(props: BoardCanvasProps) {
     moveView(view, false, false);
     propsRef.current.onCameraRestore?.(initialCamera);
   }, [initialCamera, props.board, moveView]);
+
+  useEffect(() => {
+    if (!photoLink?.syncKey) return;
+    const view = viewRef.current;
+    photoLinkRef.current?.boardMoved({ point: view.center, zoom: view.scale, page: 0, side: view.mirrored ? 'bottom' : 'top' });
+  }, [photoLink?.syncKey]);
 
   useEffect(() => {
     window.addEventListener('pagehide', flushCamera);
@@ -487,6 +530,7 @@ function BoardCanvas(props: BoardCanvasProps) {
       if (drag.moved) {
         clearHover();
         viewRef.current = panBy(viewRef.current, delta);
+        targetViewRef.current = viewRef.current;
         touchCamera();
         requestDraw();
       }
@@ -497,6 +541,9 @@ function BoardCanvas(props: BoardCanvasProps) {
       if (key !== lastHoverKeyRef.current) { lastHoverKeyRef.current = key; setHover(target); }
     }
     cursorRef.current = canvasToBoard(inputPane(screen), screen);
+    const { width, height } = dimensionsRef.current;
+    const inside = screen.x >= 0 && screen.y >= 0 && screen.x < width && screen.y < height;
+    photoLinkRef.current?.cursor?.move('board', inside ? cursorRef.current : null);
     if (props.measureMode && measurementRef.current.length === 1) requestOverlay();
     reportStatus();
   };
@@ -508,7 +555,9 @@ function BoardCanvas(props: BoardCanvasProps) {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     const screen = localPoint(event);
     if (!drag.moved && event.button === 0) {
-      if (props.measureMode) {
+      if (photoLink?.picking) {
+        photoLink.pickBoard(canvasToBoard(inputPane(screen), screen));
+      } else if (props.measureMode) {
         const pane = inputPane(screen);
         const canonical = canvasToBoard(pane, screen);
         // Measuring can snap to zero-size source pads without fabricating a physical diameter.
@@ -548,9 +597,12 @@ function BoardCanvas(props: BoardCanvasProps) {
         onPointerUp={onPointerUp}
         onPointerCancel={cancelPointer}
         onLostPointerCapture={cancelPointer}
-        onPointerLeave={() => { if (!dragRef.current) clearHover(); }}
+        onPointerLeave={() => {
+          photoLinkRef.current?.cursor?.move('board', null);
+          if (!dragRef.current) clearHover();
+        }}
         onDoubleClick={event => {
-          if (props.measureMode) return;
+          if (props.measureMode || photoLink?.picking) return;
           const rect = event.currentTarget.getBoundingClientRect();
           const screen = { x: event.clientX - rect.left, y: event.clientY - rect.top };
           const pane = inputPane(screen);
@@ -558,6 +610,11 @@ function BoardCanvas(props: BoardCanvasProps) {
           moveView(zoomAt(pane.view, local, pane.view.scale * 1.6, pane.rect.width, pane.rect.height), true);
         }}
         onKeyDown={event => {
+          if (event.key === 'Enter' && photoLink?.picking) {
+            event.preventDefault(); event.stopPropagation();
+            photoLink.pickBoard(viewRef.current.center);
+            return;
+          }
           if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
             event.preventDefault();
             moveView(panBy(viewRef.current, { x: event.key === 'ArrowLeft' ? 40 : event.key === 'ArrowRight' ? -40 : 0, y: event.key === 'ArrowUp' ? 40 : event.key === 'ArrowDown' ? -40 : 0 }));

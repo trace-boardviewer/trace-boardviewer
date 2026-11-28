@@ -227,6 +227,8 @@ export interface TraceDesktop {
   /** Main process asks the renderer to write its pending (debounced) state before the window closes or the app quits; the bridge answers when every listener settled. Optional: an older preload or the browser build lacks it. */
   onFlushRequest?(listener: () => Promise<void> | void): () => void;
   /** Persisted workspace manifest of one board (null when none was saved); validated natively, bounded, never attached to another board. */
+  loadPhotoAlignment?(path: string, key: string): Promise<import('./photo-alignment').AlignmentFile | null>;
+  savePhotoAlignment?(path: string, key: string, record: import('./photo-alignment').AlignmentFile): Promise<void>;
   loadWorkspace(boardKey: string): Promise<WorkspaceManifest | null>;
   /** Queued atomic write; rejected once the application is quitting. */
   saveWorkspace(boardKey: string, manifest: WorkspaceManifest): Promise<void>;

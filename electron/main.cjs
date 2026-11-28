@@ -1395,6 +1395,21 @@ function installIpc() {
       throw error;
     }
   });
+  const alignment = require('./photo-alignment.cjs');
+  const sidecarFor = (filename, key) => {
+    const candidate = readCandidates.get(`${pathId(boardPath(filename))}\0${validateKey(key)}`);
+    if (!candidate) throw new Error(t('native.error.boardNotVerified'));
+    return `${candidate.path}.trace-alignment.json`;
+  };
+  handle('trace:load-photo-alignment', (filename, key) => alignment.load(sidecarFor(filename, key), key));
+  const alignmentWrites = new Map();
+  handle('trace:save-photo-alignment', (filename, key, record) => {
+    const sidecar = sidecarFor(filename, key);
+    const previous = alignmentWrites.get(sidecar) ?? Promise.resolve();
+    const write = previous.catch(() => {}).then(() => alignment.save(sidecar, key, record));
+    alignmentWrites.set(sidecar, write);
+    return write.finally(() => { if (alignmentWrites.get(sidecar) === write) alignmentWrites.delete(sidecar); });
+  });
   handle('trace:load-workspace', (key) => loadManifest(validateKey(key)));
   handle('trace:save-workspace', async (key, manifest) => {
     const checkedKey = validateKey(key);

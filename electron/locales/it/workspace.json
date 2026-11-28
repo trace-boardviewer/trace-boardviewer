@@ -161,5 +161,16 @@
   "workspace.locate.plain": "Non è stato possibile individuare i documenti.",
   "workspace.locate.attached": "Non è stato possibile individuare i documenti allegati.",
   "workspace.relink.done": "Ricollegato: «{name}».",
-  "workspace.changed.accepted": "Ora viene usato il file modificato per «{name}». Segnalibri e annotazioni sono stati conservati; una calibrazione è stata cancellata."
+  "workspace.changed.accepted": "Ora viene usato il file modificato per «{name}». Segnalibri e annotazioni sono stati conservati; una calibrazione è stata cancellata.",
+  "alignment.start": "Allinea alla scheda",
+  "alignment.sync": "Sincronizza le viste",
+  "alignment.clear": "Cancella allineamento",
+  "alignment.undo": "Annulla punto",
+  "alignment.pickBoard": "Seleziona il punto {count} sulla scheda",
+  "alignment.pickDocument": "Seleziona il punto {count} nel documento",
+  "alignment.error": "Errore di allineamento: {error} mm",
+  "alignment.review": "Verifica che i punti corrispondano.",
+  "alignment.spread": "Distribuisci i punti sulla scheda.",
+  "alignment.paused": "Sincronizzazione in pausa",
+  "alignment.sessionOnly": "Impossibile salvare l’allineamento accanto alla scheda. Le modifiche sono disponibili per questa sessione."
 }

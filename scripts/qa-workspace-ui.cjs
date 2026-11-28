@@ -757,7 +757,9 @@ const scenarios = {
     }
   },
 
-  async realapp() {
+  async alignment() { await scenarios.realapp(true); },
+
+  async realapp(checkAlignment = false) {
     if (!fs.existsSync(path.join(ROOT, 'src', 'app', 'useWorkspace.ts'))) { check('real core present (skipped: src/app/useWorkspace.ts missing)', true); return; }
     const gencad = `$HEADER\nGENCAD 1.4\nUNITS MM\nORIGIN 0 0\n$ENDHEADER\n$BOARD\nRECTANGLE 0 0 40 30\n$ENDBOARD\n$PADS\nPAD P ROUND -1\nCIRCLE 0 0 0.2\n$ENDPADS\n$PADSTACKS\nPADSTACK PS 0\nPAD P TOP 0 0\n$ENDPADSTACKS\n$SHAPES\nSHAPE S\nRECTANGLE -2 -1 4 2\nPIN 1 PS -1 0 TOP 0 0\nPIN 2 PS 1 0 TOP 0 0\n$ENDSHAPES\n$COMPONENTS\nCOMPONENT R1\nPLACE 10 20\nLAYER TOP\nROTATION 0\nSHAPE S 0 0\nDEVICE D\nCOMPONENT U1\nPLACE 25 10\nLAYER TOP\nROTATION 0\nSHAPE S 0 0\nDEVICE D\n$ENDCOMPONENTS\n$DEVICES\nDEVICE D\nVALUE "10 kOhm"\nPACKAGE "0402"\n$ENDDEVICES\n$SIGNALS\nSIGNAL GND\nNODE R1 1\nNODE U1 1\nSIGNAL "POWER 3V3"\nNODE R1 2\nNODE U1 2\n$ENDSIGNALS\n`;
     const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
@@ -799,6 +801,98 @@ const scenarios = {
     await page.click('[data-testid=search-row][data-source=documents]');
     await page.waitForSelector('[data-testid=documents-tab] .pdfv', { timeout: 15000 });
     check('activating a PDF hit opens that document in its viewer', await page.isVisible('[data-testid=documents-tab] .pdfv'));
+    if (checkAlignment) {
+      await page.click('[data-testid=split-toggle]');
+      const alignment = page.locator('.wsp-photo-alignment');
+      const boardCanvas = page.locator('[data-testid=board-pane] canvas').first();
+      const captureAlignment = async (number, offsetY = 0) => {
+        await alignment.getByRole('button', { name: 'Align with board' }).click();
+        const points = [[100, 120], [225, 120], [100, 220]];
+        const board = await boardCanvas.boundingBox();
+        const surface = page.locator('.pdfv-page[data-render=done][data-page=' + JSON.stringify(String(number)) + ']');
+        await surface.waitFor();
+        const pdfBox = await surface.boundingBox();
+        const scroller = await page.locator('.pdfv-scroller').boundingBox();
+        const origin = { x: Math.max(pdfBox.x, scroller.x), y: Math.max(pdfBox.y, scroller.y) };
+        for (const [x, y] of points) {
+          await page.mouse.click(board.x + x, board.y + y);
+          await page.mouse.click(origin.x + x, origin.y + y + offsetY);
+        }
+        check(`alignment: three pairs were accepted on PDF page ${number}`, await alignment.getByRole('button', { name: 'Save', exact: true }).isEnabled());
+        await alignment.getByRole('button', { name: 'Save', exact: true }).click({ timeout: 3000 });
+      };
+      await page.waitForFunction(() => document.querySelector('.pdfv')?.dataset.page === '1');
+      await captureAlignment(1);
+      await page.waitForFunction(() => document.querySelector('.pdfv')?.dataset.fit === 'none');
+      await boardCanvas.hover({ position: { x: 100, y: 120 } });
+      const cursor = page.locator('.trace-linked-cursor');
+      await cursor.waitFor({ state: 'attached' });
+      const position = await cursor.evaluate(marker => ({
+        x: parseFloat(marker.style.left), y: parseFloat(marker.style.top),
+        landmarkX: parseFloat(marker.parentElement.querySelector('.trace-alignment-marker').style.left),
+        landmarkY: parseFloat(marker.parentElement.querySelector('.trace-alignment-marker').style.top),
+      }));
+      check('alignment: the linked cursor lands on the corresponding PDF landmark',
+        Math.hypot(position.x - position.landmarkX, position.y - position.landmarkY) < 2, position);
+      await alignment.getByRole('button', { name: 'Sync views' }).hover();
+      await cursor.waitFor({ state: 'detached' });
+      check('alignment: the linked cursor disappears when the pointer leaves', true);
+      const pdfLandmark = await page.locator('.trace-alignment-marker').first().boundingBox();
+      await page.mouse.move(pdfLandmark.x + pdfLandmark.width / 2, pdfLandmark.y + pdfLandmark.height / 2);
+      const expectBoardCursor = expected => {
+        const canvas = document.querySelector('.board-canvas-overlay');
+        const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] === 125 && pixels[i + 1] === 232 && pixels[i + 2] === 255 && pixels[i + 3] === 255) return expected;
+        }
+        return !expected;
+      };
+      await page.waitForFunction(expectBoardCursor, true);
+      await page.locator('.pdfv-scroller').evaluate(scroller => { scroller.scrollTop += 24; });
+      await page.waitForFunction(expectBoardCursor, false);
+      check('alignment: PDF scrolling clears the stale board crosshair under a stationary pointer', true);
+
+      const pdfZoomBefore = Number(await page.locator('.pdfv').getAttribute('data-zoom'));
+      await boardCanvas.hover();
+      await page.mouse.wheel(0, -150);
+      await page.waitForFunction(before => Math.abs(Number(document.querySelector('.pdfv')?.dataset.zoom) - before) > 0.02, pdfZoomBefore);
+      check('alignment: board zoom drives the PDF', true);
+      const boardZoom = () => page.locator('[data-testid=zoom-value]').innerText();
+      const before = await boardZoom();
+      await page.getByRole('button', { name: 'Zoom out', exact: true }).last().click();
+      await page.waitForFunction(previous => document.querySelector('[data-testid=zoom-value]')?.textContent !== previous, before);
+      check('alignment: PDF zoom drives the board', true);
+      await page.getByRole('button', { name: 'Next page', exact: true }).click();
+      await alignment.getByText('Sync paused', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+      await alignment.getByText('Sync paused', { exact: true }).waitFor({ state: 'hidden' });
+      check('alignment: browsing off the registered page pauses the link until return', true);
+      await page.click('[data-testid=side-bottom]');
+      await page.getByRole('button', { name: 'Next page', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('.pdfv')?.dataset.page === '2');
+      await captureAlignment(2);
+      await page.click('[data-testid=side-top]');
+      await page.waitForFunction(() => document.querySelector('.pdfv')?.dataset.page === '1');
+      await page.click('[data-testid=side-bottom]');
+      await page.waitForFunction(() => document.querySelector('.pdfv')?.dataset.page === '2');
+      check('alignment: flipping the board recalls the matching PDF page', true);
+      await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('.pdfv')?.dataset.page === '1');
+      await captureAlignment(1, 35);
+      const firstMarkerY = () => page.locator('.trace-alignment-marker').first().evaluate(marker =>
+        parseFloat(marker.style.top) / Number(marker.closest('.pdfv').dataset.zoom));
+      const bottomRegion = await firstMarkerY();
+      await page.click('[data-testid=side-top]');
+      const topRegion = await firstMarkerY();
+      await page.click('[data-testid=side-bottom]');
+      const bottomAgain = await firstMarkerY();
+      check('alignment: two sides on the same PDF page retain their own landmarks',
+        Math.abs(bottomRegion - topRegion) > 10 && Math.abs(bottomRegion - bottomAgain) < 1 &&
+        await page.locator('.pdfv').getAttribute('data-page') === '1', { bottomRegion, topRegion, bottomAgain });
+
+      await page.close();
+      return;
+    }
     await page.click('[data-testid=split-toggle]');
     await sleep(1500);
     await shot(page, 'real-split');

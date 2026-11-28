@@ -24,6 +24,28 @@ async function withSchematic(design = dividerDesign(), board = dividerBoard('a.c
 const pinOf = (h: Harness, componentId: string, number: string) => h.state().board!.pins.find(pin => pin.componentId === componentId && pin.number === number)!;
 
 describe('document restore (locate statuses)', () => {
+  it('attaches a PDF from a moved sidecar in an empty profile and ignores a changed photo', async () => {
+    const h = createHarness();
+    const pdfPath = '/boards/docs/service.pdf';
+    const imagePath = '/boards/docs/photo.png';
+    const points = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 0, y: 15 }]
+      .map(board => ({ board, image: { x: board.x * 3, y: 50 - board.y * 3 } }));
+    h.desktop.loadPhotoAlignment = async () => ({
+      version: 1, boardKey: hexKey(1), enabled: true, sides: {
+        top: { documentKey: hexKey(42), relativePath: 'docs/service.pdf', page: 2, points },
+        bottom: { documentKey: hexKey(43), relativePath: 'docs/photo.png', page: 0, points },
+      },
+    });
+    h.desktop.docs.set(pdfPath, documentPayload(pdfPath, 'pdf', 42));
+    h.desktop.docs.set(imagePath, documentPayload(imagePath, 'image', 44));
+    h.desktop.locate.top = { status: 'moved', path: pdfPath, key: hexKey(42) };
+    h.desktop.locate.bottom = { status: 'changed', path: imagePath, key: hexKey(44) };
+    await openNative(h, 'a.cad', 1);
+    expect(h.state().documents).toHaveLength(1);
+    expect(h.state().documents[0]).toMatchObject({ status: 'ready', record: { path: pdfPath, key: hexKey(42) } });
+    expect(h.desktop.log.filter(item => item.startsWith('readDocument'))).toEqual([`readDocument:${pdfPath}`]);
+  });
+
   it('maps ok / moved / changed / missing / unreadable to runtimes with an explanation and the right resources', async () => {
     const h = createHarness();
     seedWorkspace(h, 1, '/boards/a.cad', [

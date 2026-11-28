@@ -2166,7 +2166,7 @@ test('native workspace, documents and shutdown gate through the IPC handlers', a
       'acceptBoard', 'appendReadings', 'checkForStartupUpdates', 'checkForUpdates', 'clearNetworkActivity', 'close', 'droppedFilePath', 'exportReadings', 'exportWorkspace', 'getNetworkActivity', 'getNotes', 'getSettings', 'importReadings', 'initialBoard', 'isMaximized',
       'cancelBugReport', 'checkSupport', 'discardBugReportDraft', 'getBugReportDraft', 'getConfigState', 'getSupportStatus', 'listReadingFamilies', 'loadWorkspace', 'locateDocuments', 'maximize', 'minimize', 'onFlushRequest', 'onMaximized', 'onOpenBoard', 'onOpenFailed', 'onConfigStateChanged', 'onSettingsChanged', 'openBoard', 'openSupportLink', 'openUpdatePage', 'pickDiagnosticFile', 'pickDocuments', 'prepareBugReport', 'prepareSupport', 'readBoard', 'readDocument', 'readReadings',
       'qaDeviceDatabase', 'recentBoards', 'saveBugReportDraft', 'saveDiagnosticReport', 'saveNotes', 'saveSettings', 'saveWorkspace', 'sendBugReport',
-      'libraryBoardDetail', 'libraryCancelScan', 'libraryListBoards', 'libraryListFolders', 'libraryListRoots', 'libraryLoadCorrections', 'libraryPickRoot', 'libraryRemoveRoot', 'libraryScan', 'libraryScanSkipStep', 'librarySaveCorrections', 'getNoSandboxConsent', 'revokeNoSandboxConsent', 'initialLanguage',
+      'loadPhotoAlignment', 'savePhotoAlignment', 'libraryBoardDetail', 'libraryCancelScan', 'libraryListBoards', 'libraryListFolders', 'libraryListRoots', 'libraryLoadCorrections', 'libraryPickRoot', 'libraryRemoveRoot', 'libraryScan', 'libraryScanSkipStep', 'librarySaveCorrections', 'getNoSandboxConsent', 'revokeNoSandboxConsent', 'initialLanguage',
     ].sort(), 'the preload exposes exactly the TraceDesktop members; support status, preparation and verification accept no argument');
     harness.app.emit('before-quit', { preventDefault() {} });
     for (const call of [() => api.saveNotes(KEY, []), () => api.saveWorkspace(KEY, manifest()), async () => api.saveSettings(await api.getSettings())]) {
@@ -2312,6 +2312,29 @@ test('native workspace, documents and shutdown gate through the IPC handlers', a
       await assert.rejects(harness.invoke('trace:export-workspace', bad), (error) => error.code === 'EXPORT_INVALID_REQUEST' || error.message === text('native.error.invalidBoardKey'), JSON.stringify(bad));
     }
     const boardKeyOfFile = (await harness.invoke('trace:read-board', boardFile)).key;
+    const alignmentPath = `${boardFile}.trace-alignment.json`;
+    const landmarks = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 0, y: 3 }];
+    const top = { documentKey: sha256(PDF), page: 1, relativePath: 'docs/ref.pdf', points: landmarks.map(board => ({ board, image: { x: board.x * 4, y: 20 - board.y * 4 } })) };
+    const alignment = { version: 1, boardKey: boardKeyOfFile, enabled: true, sides: { top, bottom: { ...top, page: 2 } } };
+    assert.equal(await harness.invoke('trace:load-photo-alignment', boardFile, boardKeyOfFile), null);
+    await assert.rejects(harness.invoke('trace:save-photo-alignment', boardFile, KEY, alignment));
+    await harness.invoke('trace:save-photo-alignment', boardFile, boardKeyOfFile, alignment);
+    assert.deepEqual(JSON.parse(await fs.readFile(alignmentPath, 'utf8')), alignment);
+    assert.deepEqual(plain(await harness.invoke('trace:load-photo-alignment', boardFile, boardKeyOfFile)), alignment);
+    const future = JSON.stringify({ ...alignment, version: 2 });
+    await fs.writeFile(alignmentPath, future);
+    await assert.rejects(harness.invoke('trace:load-photo-alignment', boardFile, boardKeyOfFile), /Unsupported alignment version/);
+    await assert.rejects(harness.invoke('trace:save-photo-alignment', boardFile, boardKeyOfFile, alignment), /Unsupported alignment version/);
+    assert.equal(await fs.readFile(alignmentPath, 'utf8'), future);
+    const relativeOnly = await harness.invoke('trace:locate-documents', boardFile, [
+      { id: 'top', path: '', relativePath: top.relativePath, kind: 'pdf', key: top.documentKey },
+    ]);
+    assert.equal(relativeOnly[0].status, 'moved');
+    assert.equal(relativeOnly[0].key, top.documentKey);
+    const broken = { ...alignment, sides: { ...alignment.sides, bottom: { ...top, points: [] } } };
+    await fs.writeFile(alignmentPath, JSON.stringify(broken));
+    assert.deepEqual(plain(await harness.invoke('trace:load-photo-alignment', boardFile, boardKeyOfFile)), { ...alignment, sides: { top } });
+
     const saved = manifest(boardKeyOfFile, { documents: [...manifest().documents, { ...manifest().documents[0], id: 'd2', name: 'photo.png', kind: 'image', path: pngFile, relativePath: 'docs/photo.png', key: sha256(png), size: png.length }] });
     await harness.invoke('trace:save-workspace', boardKeyOfFile, saved);
     await harness.invoke('trace:save-notes', boardKeyOfFile, [{ id: 'n1', componentId: 'U1', text: 'exported note', updatedAt: NOW }]);

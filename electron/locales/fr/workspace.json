@@ -161,5 +161,16 @@
   "workspace.locate.plain": "Les documents n’ont pas pu être localisés.",
   "workspace.locate.attached": "Les documents joints n’ont pas pu être localisés.",
   "workspace.relink.done": "Relié à nouveau : « {name} ».",
-  "workspace.changed.accepted": "Le fichier modifié est maintenant utilisé pour « {name} ». Les signets et les annotations ont été conservés ; un étalonnage a été effacé."
+  "workspace.changed.accepted": "Le fichier modifié est maintenant utilisé pour « {name} ». Les signets et les annotations ont été conservés ; un étalonnage a été effacé.",
+  "alignment.start": "Aligner avec la carte",
+  "alignment.sync": "Synchroniser les vues",
+  "alignment.clear": "Effacer l’alignement",
+  "alignment.undo": "Annuler le point",
+  "alignment.pickBoard": "Choisissez le point {count} sur la carte",
+  "alignment.pickDocument": "Choisissez le point {count} dans le document",
+  "alignment.error": "Erreur d’alignement : {error} mm",
+  "alignment.review": "Vérifiez que les points correspondent.",
+  "alignment.spread": "Répartissez les points sur la carte.",
+  "alignment.paused": "Synchronisation en pause",
+  "alignment.sessionOnly": "Impossible d’enregistrer l’alignement à côté de la carte. Les modifications restent disponibles pour cette session."
 }
