@@ -1,4 +1,4 @@
-import { drawAlignmentMarkers, PhotoLinkContext } from './photo-link';
+import { drawAlignmentMarkers, drawLinkedCursor, PhotoLinkContext } from './photo-link';
 import { useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import {
@@ -274,6 +274,10 @@ export function ImageViewer(props: ImageViewerProps & ImageDraftProps) {
       paintOverlay(ctx, palette, doc, view);
       const link = photoLinkRef.current;
       if (link?.pointPage === 0) drawAlignmentMarkers(ctx, link.documentPoints, point => imageToScreen(point, view, L.w, L.h));
+      const cursor = link?.cursor?.get();
+      if (cursor?.source === 'board' && cursor.point.x >= 0 && cursor.point.x <= doc.width && cursor.point.y >= 0 && cursor.point.y <= doc.height) {
+        drawLinkedCursor(ctx, imageToScreen(cursor.point, view, L.w, L.h));
+      }
     }
     if (zoomTextRef.current) zoomTextRef.current.textContent = formatZoom(view.scale, language);
     if (rotationTextRef.current) rotationTextRef.current.textContent = `${view.rotation}°`;
@@ -685,6 +689,13 @@ export function ImageViewer(props: ImageViewerProps & ImageDraftProps) {
       panScreen(event.clientX - drag.lx, event.clientY - drag.ly);
       drag.lx = event.clientX; drag.ly = event.clientY;
     }
+    const cursor = photoLinkRef.current?.cursor;
+    if (cursor && L.doc) {
+      const point = screenToImage(L.hover, L.view, L.w, L.h);
+      const inside = L.hover.x >= 0 && L.hover.x < L.w && L.hover.y >= 0 && L.hover.y < L.h &&
+        point.x >= 0 && point.x <= L.doc.width && point.y >= 0 && point.y <= L.doc.height;
+      cursor.move('document', inside ? point : null);
+    }
     schedulePaint();
   };
   const endDrag = (event: ReactPointerEvent<HTMLDivElement>, click: boolean) => {
@@ -695,7 +706,11 @@ export function ImageViewer(props: ImageViewerProps & ImageDraftProps) {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     if (click && !drag.moved && drag.button === 0) handleClick(localPoint(event));
   };
-  const onPointerLeave = () => { const L = live.current; if (!L.drag) { L.hover = null; schedulePaint(); } };
+  const onPointerLeave = () => {
+    photoLinkRef.current?.cursor?.move('document', null);
+    const L = live.current;
+    if (!L.drag) { L.hover = null; schedulePaint(); }
+  };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey || isEditable(event.target)) return;
@@ -817,6 +832,12 @@ export function ImageViewer(props: ImageViewerProps & ImageDraftProps) {
     schedulePaint();
   }, [theme]);
   // Props that only the painter reads: repaint once per commit instead of tracking each of them.
+  const linkedCursor = photoLink?.cursor;
+  useEffect(() => {
+    schedulePaint();
+    return linkedCursor?.subscribe(schedulePaint);
+  }, [linkedCursor]);
+
   const linkedCamera = photoLink?.documentTarget;
   useLayoutEffect(() => {
     const L = live.current;

@@ -6,7 +6,7 @@ import type { ViewSide } from '../../lib/types';
 import { fitPhotoAlignment, type AlignmentFile, type PhotoAlignment } from '../../lib/photo-alignment';
 import { MAX_POINTS } from '../../lib/overlay/fit';
 import { mapBoardToImage, mapImageToBoard, type Correspondence } from '../../lib/overlay/registration';
-import type { BoardLinkCamera, LinkCamera, PhotoLink } from '../photo-link';
+import { createLinkedCursor, type BoardLinkCamera, type LinkCamera, type PhotoLink } from '../photo-link';
 import { useUi } from './ui-context';
 
 interface Draft {
@@ -102,9 +102,12 @@ export function usePhotoAlignment(api: WorkspaceApi, side: ViewSide, doc: Docume
 
   const linked = !!(eligible && file?.enabled && active?.documentKey === docKey && registration && !selected);
   const readyOnPage = linked && active?.page === currentPage;
+  const cursor = useMemo(() => readyOnPage && registration ? createLinkedCursor(registration) : undefined,
+    [readyOnPage, registration, identity, docId, side]);
   const points = selected?.points ?? (eligible && active?.documentKey === docKey ? active?.points : undefined) ?? [];
   const link: PhotoLink | null = eligible ? {
     picking: !!selected,
+    cursor,
     pickBoard(point) {
       setDraft(current => current && !current.pending && current.points.length < MAX_POINTS ? { ...current, pending: point } : current);
     },

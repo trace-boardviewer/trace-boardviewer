@@ -824,6 +824,19 @@ const scenarios = {
       await page.waitForFunction(() => document.querySelector('.pdfv')?.dataset.page === '1');
       await captureAlignment(1);
       await page.waitForFunction(() => document.querySelector('.pdfv')?.dataset.fit === 'none');
+      await boardCanvas.hover({ position: { x: 100, y: 120 } });
+      const cursor = page.locator('.trace-linked-cursor');
+      await cursor.waitFor({ state: 'attached' });
+      const position = await cursor.evaluate(marker => ({
+        x: parseFloat(marker.style.left), y: parseFloat(marker.style.top),
+        landmarkX: parseFloat(marker.parentElement.querySelector('.trace-alignment-marker').style.left),
+        landmarkY: parseFloat(marker.parentElement.querySelector('.trace-alignment-marker').style.top),
+      }));
+      check('alignment: the linked cursor lands on the corresponding PDF landmark',
+        Math.hypot(position.x - position.landmarkX, position.y - position.landmarkY) < 2, position);
+      await alignment.getByRole('button', { name: 'Sync views' }).hover();
+      await cursor.waitFor({ state: 'detached' });
+      check('alignment: the linked cursor disappears when the pointer leaves', true);
       const pdfZoomBefore = Number(await page.locator('.pdfv').getAttribute('data-zoom'));
       await boardCanvas.hover();
       await page.mouse.wheel(0, -150);

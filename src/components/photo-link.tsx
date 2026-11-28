@@ -1,11 +1,35 @@
 import { createContext } from 'react';
 import type { Point2 } from '../lib/geometry';
+import { mapBoardToImage, mapImageToBoard, type Registration } from '../lib/overlay/registration';
 import type { ViewSide } from '../lib/types';
 
 export interface LinkCamera { point: Point2; zoom: number; page: number }
 export interface BoardLinkCamera extends LinkCamera { side: ViewSide }
 
+type CursorPane = 'board' | 'document';
+interface LinkedCursor { source: CursorPane; point: Point2 }
+
+export function createLinkedCursor(registration: Registration) {
+  let cursor: LinkedCursor | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => cursor,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    move(source: CursorPane, position: Point2 | null) {
+      if (!position && cursor?.source !== source) return;
+      const point = position && (source === 'board'
+        ? mapBoardToImage(registration, position) : mapImageToBoard(registration, position));
+      cursor = point ? { source, point } : null;
+      listeners.forEach(listener => listener());
+    },
+  };
+}
+
 export interface PhotoLink {
+  cursor?: ReturnType<typeof createLinkedCursor>;
   picking: boolean;
   pickBoard(point: Point2): void;
   pickDocument(point: Point2, page: number): void;
@@ -36,5 +60,15 @@ export function drawAlignmentMarkers(ctx: CanvasRenderingContext2D, points: read
     ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.fillText(String(index + 1), x, y);
   });
+  ctx.restore();
+}
+
+export function drawLinkedCursor(ctx: CanvasRenderingContext2D, { x, y }: Point2) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x - 10, y); ctx.lineTo(x + 10, y);
+  ctx.moveTo(x, y - 10); ctx.lineTo(x, y + 10);
+  ctx.strokeStyle = '#08202a'; ctx.lineWidth = 4; ctx.stroke();
+  ctx.strokeStyle = '#7de8ff'; ctx.lineWidth = 2; ctx.stroke();
   ctx.restore();
 }

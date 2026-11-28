@@ -16,7 +16,7 @@ import { Canvas2DBoardRenderer } from './board-render-2d';
 import type { Layer2D } from './board-render-2d';
 import type { BoardRenderState, RenderStats } from './board-renderer';
 import { buildBoardScene } from './board-scene';
-import { drawAlignmentMarkers, PhotoLinkContext } from './photo-link';
+import { drawAlignmentMarkers, drawLinkedCursor, PhotoLinkContext } from './photo-link';
 import { bitmapSize, boardToCanvas, canvasToBoard, fullPane, paneAt } from './board-view';
 import type { BoardPane } from './board-view';
 
@@ -253,13 +253,15 @@ function BoardCanvas(props: BoardCanvasProps) {
     // Hover, measurement and the selection pulse never repaint the board or net.
     const stats = renderer.render('overlay', list, state);
     const markerPoints = photoLinkRef.current?.boardPoints;
-    const ctx = markerPoints?.length ? overlay.getContext('2d') : null;
-    if (ctx && markerPoints) {
+    const cursor = photoLinkRef.current?.cursor?.get();
+    const ctx = markerPoints?.length || cursor?.source === 'document' ? overlay.getContext('2d') : null;
+    if (ctx) {
       const { width, height } = dimensionsRef.current;
       if (width > 0 && height > 0) {
         ctx.save();
         ctx.setTransform(overlay.width / width, 0, 0, overlay.height / height, 0, 0);
-        drawAlignmentMarkers(ctx, markerPoints, point => boardToCanvas(list[0], point));
+        if (markerPoints?.length) drawAlignmentMarkers(ctx, markerPoints, point => boardToCanvas(list[0], point));
+        if (cursor?.source === 'document') drawLinkedCursor(ctx, boardToCanvas(list[0], cursor.point));
         ctx.restore();
       }
     }
@@ -398,6 +400,12 @@ function BoardCanvas(props: BoardCanvasProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.viewCommand?.nonce, moveView]);
 
+  const linkedCursor = photoLink?.cursor;
+  useEffect(() => {
+    requestOverlay();
+    return linkedCursor?.subscribe(requestOverlay);
+  }, [linkedCursor, requestOverlay]);
+
   const linkedCamera = photoLink?.boardTarget;
   useEffect(() => { requestOverlay(); }, [photoLink?.boardPoints, requestOverlay]);
   useEffect(() => {
@@ -532,6 +540,9 @@ function BoardCanvas(props: BoardCanvasProps) {
       if (key !== lastHoverKeyRef.current) { lastHoverKeyRef.current = key; setHover(target); }
     }
     cursorRef.current = canvasToBoard(inputPane(screen), screen);
+    const { width, height } = dimensionsRef.current;
+    const inside = screen.x >= 0 && screen.y >= 0 && screen.x < width && screen.y < height;
+    photoLinkRef.current?.cursor?.move('board', inside ? cursorRef.current : null);
     if (props.measureMode && measurementRef.current.length === 1) requestOverlay();
     reportStatus();
   };
@@ -585,7 +596,10 @@ function BoardCanvas(props: BoardCanvasProps) {
         onPointerUp={onPointerUp}
         onPointerCancel={cancelPointer}
         onLostPointerCapture={cancelPointer}
-        onPointerLeave={() => { if (!dragRef.current) clearHover(); }}
+        onPointerLeave={() => {
+          photoLinkRef.current?.cursor?.move('board', null);
+          if (!dragRef.current) clearHover();
+        }}
         onDoubleClick={event => {
           if (props.measureMode || photoLink?.picking) return;
           const rect = event.currentTarget.getBoundingClientRect();

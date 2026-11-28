@@ -19,7 +19,7 @@ import {
 } from './pdf-layout';
 import type { IndexRange, PageBox, PageLayout, Point, ScrollAnchor, Size } from './pdf-layout';
 import type { DocRect, PdfViewerProps, ViewerCamera, ViewerHighlight, ViewerProbeRegion, ViewerRotation } from './viewer-contracts';
-import { PhotoLinkContext } from './photo-link';
+import { PhotoLinkContext, type PhotoLink } from './photo-link';
 import './pdf-viewer.css';
 
 const PAGE_GAP = 12;
@@ -457,6 +457,17 @@ const PageInteractive = memo(function PageInteractive({ box, rotation, zoom, wid
 // ---------------------------------------------------------------------------------------------------------------------
 // One page
 
+function PdfLinkedCursor({ cursor, box, rotation, zoom }: {
+  cursor: NonNullable<PhotoLink['cursor']>; box: PageBox; rotation: ViewerRotation; zoom: number;
+}) {
+  const current = useSyncExternalStore(cursor.subscribe, cursor.get);
+  if (current?.source !== 'board') return null;
+  const { x, y } = current.point;
+  if (x < 0 || y < 0 || x > box.width || y > box.height) return null;
+  const point = rotatePoint(x, y, box.width, box.height, rotation);
+  return <span className="trace-linked-cursor" aria-hidden="true" style={{ left: point.x * zoom, top: point.y * zoom }} />;
+}
+
 interface PdfPageProps {
   handle: PdfHandle; page: number; box: PageBox | undefined; estimate: Size; zoom: number; userRotation: ViewerRotation; dpr: number;
   top: number; left: number; width: number; height: number; visible: boolean;
@@ -478,6 +489,7 @@ const PdfPage = memo(function PdfPage(props: PdfPageProps) {
     priority: () => (visibleRef.current ? 0 : 1), delay: PAGE_RENDER_DELAY_MS, host, onChange: props.onCanvasChange,
   });
   const rotation = box ? displayRotation(box.rotation, userRotation) : userRotation;
+  const linkedCursor = photoLink?.pointPage === page ? photoLink.cursor : undefined;
   const hasOpen = openNote !== null && notes.some(note => note.id === openNote.id);
   const onClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (!box || (!photoLink?.picking && !noteArmed)) return;
@@ -489,9 +501,17 @@ const PdfPage = memo(function PdfPage(props: PdfPageProps) {
   return (
     <div
       className="pdfv-page" data-page={page} data-render={state} data-clamped={plan.clamped ? 'true' : undefined} onClick={onClick} onClickCapture={photoLink?.picking ? event => { event.stopPropagation(); onClick(event); } : undefined}
+      onPointerMove={linkedCursor && box ? event => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        const point = unrotatePoint((event.clientX - rect.left) / zoom, (event.clientY - rect.top) / zoom, box.width, box.height, rotation);
+        const inside = point.x >= 0 && point.x <= box.width && point.y >= 0 && point.y <= box.height;
+        linkedCursor.move('document', inside ? point : null);
+      } : undefined}
+      onPointerLeave={linkedCursor ? () => linkedCursor.move('document', null) : undefined}
       style={{ top, left, width, height, zIndex: hasOpen ? 5 : undefined }}
     >
       <div ref={host} className="pdfv-canvas-host" />
+      {box && linkedCursor && <PdfLinkedCursor cursor={linkedCursor} box={box} rotation={rotation} zoom={zoom} />}
       {box && photoLink?.pointPage === page && photoLink.documentPoints.map((point, index) => {
         const p = rotatePoint(point.x, point.y, box.width, box.height, rotation);
         return <span key={index} className="trace-alignment-marker" aria-hidden="true" style={{ left: p.x * zoom, top: p.y * zoom }}>{index + 1}</span>;
@@ -1383,6 +1403,7 @@ function ReadyViewer(props: PdfViewerProps & { handle: PdfHandle; snapshot: PdfS
               event.currentTarget.scrollLeft = drag.left + drag.x - event.clientX;
               event.currentTarget.scrollTop = drag.top + drag.y - event.clientY;
             }}
+            onPointerLeave={() => photoLinkRef.current?.cursor?.move('document', null)}
             onPointerUp={() => { dragPhoto.current = null; }}
             onPointerCancel={() => { dragPhoto.current = null; }}
             onLostPointerCapture={() => { dragPhoto.current = null; }}
