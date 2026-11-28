@@ -77,6 +77,8 @@ contextBridge.exposeInMainWorld('traceDesktop', Object.freeze({
   getNotes: (boardKey) => call('trace:get-notes', boardKey),
   saveNotes: (boardKey, notes) => call('trace:save-notes', boardKey, notes),
   // Workspace and documents (errors with a stable machine code start their message with "[CODE] ", see call()).
+  loadPhotoAlignment: (path, key) => call('trace:load-photo-alignment', path, key),
+  savePhotoAlignment: (path, key, record) => call('trace:save-photo-alignment', path, key, record),
   loadWorkspace: (boardKey) => call('trace:load-workspace', boardKey),
   saveWorkspace: (boardKey, manifest) => call('trace:save-workspace', boardKey, manifest),
   pickDocuments: (options) => call('trace:pick-documents', options),

@@ -161,5 +161,16 @@
   "workspace.locate.plain": "Не вдалося знайти документи.",
   "workspace.locate.attached": "Не вдалося знайти прикріплені документи.",
   "workspace.relink.done": "Повторно прив’язано: «{name}».",
-  "workspace.changed.accepted": "Тепер використовується змінений файл для «{name}». Закладки та анотації збережено; калібрування очищено."
+  "workspace.changed.accepted": "Тепер використовується змінений файл для «{name}». Закладки та анотації збережено; калібрування очищено.",
+  "alignment.start": "Сумістити з платою",
+  "alignment.sync": "Синхронізувати вигляди",
+  "alignment.clear": "Очистити прив’язку",
+  "alignment.undo": "Скасувати точку",
+  "alignment.pickBoard": "Виберіть точку {count} на платі",
+  "alignment.pickDocument": "Виберіть точку {count} у документі",
+  "alignment.error": "Похибка суміщення: {error} mm",
+  "alignment.review": "Перевірте, чи точки відповідають одна одній.",
+  "alignment.spread": "Розподіліть точки по платі.",
+  "alignment.paused": "Синхронізацію призупинено",
+  "alignment.sessionOnly": "Не вдалося зберегти прив’язку поруч із платою. Зміни доступні в цьому сеансі."
 }

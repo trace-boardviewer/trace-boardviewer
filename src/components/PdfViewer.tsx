@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
 import {
   Bookmark as BookmarkIcon, BookmarkPlus, CaseSensitive, ChevronDown, ChevronUp, FileWarning, Images, ListTree, LoaderCircle, Lock, Maximize, MoveHorizontal,
@@ -19,6 +19,7 @@ import {
 } from './pdf-layout';
 import type { IndexRange, PageBox, PageLayout, Point, ScrollAnchor, Size } from './pdf-layout';
 import type { DocRect, PdfViewerProps, ViewerCamera, ViewerHighlight, ViewerProbeRegion, ViewerRotation } from './viewer-contracts';
+import { PhotoLinkContext } from './photo-link';
 import './pdf-viewer.css';
 
 const PAGE_GAP = 12;
@@ -46,7 +47,7 @@ const NO_ITEMS: readonly never[] = [];
 type Fit = 'width' | 'page' | 'none';
 type SidebarTab = 'pages' | 'outline' | 'bookmarks' | 'notes';
 type RenderState = 'pending' | 'done' | 'error';
-interface Nav { page: number; point?: Point; rect?: DocRect; instant?: boolean }
+interface Nav { page: number; point?: Point; rect?: DocRect; instant?: boolean; centered?: boolean }
 interface Lock { page: number; top: number; left: number; reached: boolean }
 interface OpenNote { id: string; draft?: { page: number; x: number; y: number } }
 interface PageActions {
@@ -467,6 +468,7 @@ interface PdfPageProps {
 }
 const PdfPage = memo(function PdfPage(props: PdfPageProps) {
   const { handle, page, box, estimate, zoom, userRotation, dpr, top, left, width, height, visible, hits, activeHit, highlights, probes, notes, openNote, noteArmed, actions, recognized, t } = props;
+  const photoLink = useContext(PhotoLinkContext);
   const host = useRef<HTMLDivElement>(null);
   const shown = box ? displaySize(box, userRotation) : estimate;
   const plan = planRenderScale(shown, zoom, dpr);
@@ -478,17 +480,22 @@ const PdfPage = memo(function PdfPage(props: PdfPageProps) {
   const rotation = box ? displayRotation(box.rotation, userRotation) : userRotation;
   const hasOpen = openNote !== null && notes.some(note => note.id === openNote.id);
   const onClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!noteArmed || !box) return;
+    if (!box || (!photoLink?.picking && !noteArmed)) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const point = unrotatePoint((event.clientX - rect.left) / zoom, (event.clientY - rect.top) / zoom, box.width, box.height, rotation);
-    actions.placeNote(page, clamp(point.x, 0, box.width), clamp(point.y, 0, box.height));
+    if (photoLink?.picking) { photoLink.pickDocument(point, page); return; }
+    if (noteArmed) actions.placeNote(page, clamp(point.x, 0, box.width), clamp(point.y, 0, box.height));
   };
   return (
     <div
-      className="pdfv-page" data-page={page} data-render={state} data-clamped={plan.clamped ? 'true' : undefined} onClick={onClick}
+      className="pdfv-page" data-page={page} data-render={state} data-clamped={plan.clamped ? 'true' : undefined} onClick={onClick} onClickCapture={photoLink?.picking ? event => { event.stopPropagation(); onClick(event); } : undefined}
       style={{ top, left, width, height, zIndex: hasOpen ? 5 : undefined }}
     >
       <div ref={host} className="pdfv-canvas-host" />
+      {box && photoLink?.pointPage === page && photoLink.documentPoints.map((point, index) => {
+        const p = rotatePoint(point.x, point.y, box.width, box.height, rotation);
+        return <span key={index} className="trace-alignment-marker" aria-hidden="true" style={{ left: p.x * zoom, top: p.y * zoom }}>{index + 1}</span>;
+      })}
       {state !== 'done' ? (
         <div className="pdfv-page-ph" aria-hidden="true" data-failed={state === 'error' ? 'true' : undefined}>
           <span className="mono">{page}</span>
@@ -696,6 +703,10 @@ function usePdfSearch(session: PdfSession, query: string, enabled: boolean, case
 // The viewer
 
 function ReadyViewer(props: PdfViewerProps & { handle: PdfHandle; snapshot: PdfSessionSnapshot }) {
+  const photoLink = useContext(PhotoLinkContext);
+  const photoLinkRef = useRef(photoLink); photoLinkRef.current = photoLink;
+  const following = useRef(false);
+  const dragPhoto = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const { handle, snapshot, session, camera, theme, motion, compact = false, bookmarks, annotations, searchQuery } = props;
   const pageCount = handle.pageCount;
   const t = useMemo(() => createTranslator(props.language ?? 'en'), [props.language]);
@@ -774,14 +785,14 @@ function ReadyViewer(props: PdfViewerProps & { handle: PdfHandle; snapshot: PdfS
   // ---- camera out: computed from the DOM on every scroll/zoom tick, delivered throttled, and only when it really changed
   const latestCamera = useRef<ViewerCamera | null>(null);
   const lastSent = useRef<ViewerCamera | null>(null);
-  const computeCamera = useCallback((): ViewerCamera | null => {
+  const computeCamera = useCallback((centered = false): ViewerCamera | null => {
     const element = scrollerRef.current, lay = layoutRef.current;
     if (!element || !lay || lay.count === 0) return null;
     const current = pageRef.current, box = boxesRef.current.get(current), z = zoomRef.current;
     const next: ViewerCamera = { page: current, zoom: round(z, 4), rotation: rotationRef.current, fit: fitRef.current };
     if (box && current <= lay.count) {
       const index = current - 1;
-      const point = unrotatePoint((element.scrollLeft - pageLeft(lay, index)) / z, (element.scrollTop - lay.tops[index]) / z, box.width, box.height, displayRotation(box.rotation, rotationRef.current));
+      const point = unrotatePoint((element.scrollLeft + (centered ? element.clientWidth / 2 : 0) - pageLeft(lay, index)) / z, (element.scrollTop + (centered ? element.clientHeight / 2 : 0) - lay.tops[index]) / z, box.width, box.height, displayRotation(box.rotation, rotationRef.current));
       next.x = round(point.x, 2); next.y = round(point.y, 2);
     }
     return next;
@@ -789,12 +800,19 @@ function ReadyViewer(props: PdfViewerProps & { handle: PdfHandle; snapshot: PdfS
   const emitCamera = useCallback(() => {
     const next = latestCamera.current, previous = lastSent.current;
     if (!next || navRef.current) return; // a pending jump means the scroll position is not the intended one yet
+    if (!following.current && photoLinkRef.current) {
+      const center = computeCamera(true);
+      if (center?.x !== undefined && center.y !== undefined && center.zoom !== undefined && center.page !== undefined) {
+        photoLinkRef.current.documentMoved({ point: { x: center.x, y: center.y }, zoom: center.zoom, page: center.page });
+      }
+    }
+    if (following.current) return;
     if (previous && cameraMatches(next, previous) && cameraMatches(previous, next)) return;
     const now = Date.now();
     emitted.current = [...emitted.current.filter(entry => now - entry.at < ECHO_WINDOW_MS), { camera: next, at: now }];
     lastSent.current = next;
     propsRef.current.onCameraChange(next);
-  }, []);
+  }, [computeCamera]);
   const cameraThrottle = useMemo(() => createThrottle(emitCamera, CAMERA_THROTTLE_MS), [emitCamera]);
   const touchCamera = useCallback(() => {
     const next = computeCamera();
@@ -816,6 +834,7 @@ function ReadyViewer(props: PdfViewerProps & { handle: PdfHandle; snapshot: PdfS
       if (lock.reached && Math.abs(top - lock.top) >= 2) lockRef.current = null; else current = lock.page;
     }
     pageRef.current = current;
+    photoLinkRef.current?.documentPage(current);
     setPage(previous => (previous === current ? previous : current));
     touchCamera();
   }, [touchCamera]);
@@ -860,7 +879,8 @@ function ReadyViewer(props: PdfViewerProps & { handle: PdfHandle; snapshot: PdfS
       top = target.top + target.height / 2 - view.height / 2; left = target.left + target.width / 2 - view.width / 2;
     } else if (nav.point && box) {
       const p = rotatePoint(nav.point.x, nav.point.y, box.width, box.height, turned);
-      top = originY + p.y * z; left = originX + p.x * z;
+      top = originY + p.y * z - (nav.centered ? element.clientHeight / 2 : 0);
+      left = originX + p.x * z - (nav.centered ? element.clientWidth / 2 : 0);
     }
     top = clamp(top, 0, Math.max(0, lay.total - element.clientHeight));
     left = clamp(left, 0, Math.max(0, lay.contentWidth - element.clientWidth));
@@ -936,6 +956,22 @@ function ReadyViewer(props: PdfViewerProps & { handle: PdfHandle; snapshot: PdfS
     if (cameraMatches(camera, current) && camera.x === undefined) return;
     applyCamera(camera);
   }, [camera, applyCamera]);
+
+  const linkedJump = photoLink?.documentJump;
+  useLayoutEffect(() => {
+    if (!linkedJump) return;
+    following.current = true;
+    goToPage(linkedJump.page, { instant: true });
+  }, [linkedJump, goToPage]);
+
+  const linkedCamera = photoLink?.documentTarget;
+  useLayoutEffect(() => {
+    if (!linkedCamera || linkedCamera.page < 1) return;
+    following.current = true;
+    setFit('none');
+    setManualZoom(clampZoom(linkedCamera.zoom));
+    goToPage(linkedCamera.page, { point: linkedCamera.point, centered: true, instant: true });
+  }, [linkedCamera, goToPage]);
 
   // ---- user actions: zoom, fit, rotate, page
   const zoomTo = useCallback((next: number, anchor?: { x: number; y: number }) => {
@@ -1225,6 +1261,9 @@ function ReadyViewer(props: PdfViewerProps & { handle: PdfHandle; snapshot: PdfS
     <section
       ref={rootRef} className="pdfv" data-theme={theme} data-motion={motion ? 'on' : 'off'} data-compact={compact ? 'true' : 'false'} data-sidebar={sidebarOpen ? 'open' : 'closed'}
       data-page={page} data-zoom={round(zoom, 4)} data-rotation={rotation} data-fit={fit} style={{ colorScheme: theme }} onKeyDown={onKeyDown}
+      onKeyDownCapture={() => { following.current = false; }}
+      onPointerDownCapture={() => { following.current = false; }}
+      onWheelCapture={() => { following.current = false; }}
     >
       <div className="pdfv-toolbar" role="toolbar" aria-label={t('pdf.toolbar')}>
         <div className="pdfv-bar">
@@ -1328,7 +1367,33 @@ function ReadyViewer(props: PdfViewerProps & { handle: PdfHandle; snapshot: PdfS
         <div className="pdfv-main">
           <div
             ref={scrollerRef} className="pdfv-scroller" tabIndex={0} role="region" aria-label={t('pdf.pagesRegion')} data-note-mode={noteArmed ? 'true' : undefined}
-            onScroll={onScroll} onWheel={() => { lockRef.current = null; }} onPointerDown={() => { lockRef.current = null; }} onTouchStart={() => { lockRef.current = null; }}
+            onKeyDown={event => {
+              if (event.key !== 'Enter' || !photoLink?.picking || event.target !== event.currentTarget) return;
+              const center = computeCamera(true);
+              const box = center?.page ? boxesRef.current.get(center.page) : undefined;
+              if (box && center?.page && center.x !== undefined && center.y !== undefined &&
+                  center.x >= 0 && center.y >= 0 && center.x <= box.width && center.y <= box.height) {
+                event.preventDefault(); event.stopPropagation();
+                photoLink.pickDocument({ x: center.x, y: center.y }, center.page);
+              }
+            }}
+            onPointerMove={event => {
+              const drag = dragPhoto.current;
+              if (!drag) return;
+              event.currentTarget.scrollLeft = drag.left + drag.x - event.clientX;
+              event.currentTarget.scrollTop = drag.top + drag.y - event.clientY;
+            }}
+            onPointerUp={() => { dragPhoto.current = null; }}
+            onPointerCancel={() => { dragPhoto.current = null; }}
+            onLostPointerCapture={() => { dragPhoto.current = null; }}
+            onScroll={onScroll} onWheel={() => { lockRef.current = null; }} onPointerDown={event => {
+              lockRef.current = null;
+              if (!photoLink || event.button !== 1) return;
+              event.preventDefault();
+              const element = event.currentTarget;
+              element.setPointerCapture(event.pointerId);
+              dragPhoto.current = { x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
+            }} onTouchStart={() => { lockRef.current = null; }}
           >
             <div className="pdfv-pages" style={{ width: layout.contentWidth, height: layout.total }}>{pageNodes}</div>
           </div>

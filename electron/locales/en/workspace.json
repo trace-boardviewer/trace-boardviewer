@@ -161,5 +161,16 @@
   "workspace.locate.plain": "The documents could not be located.",
   "workspace.locate.attached": "The attached documents could not be located.",
   "workspace.relink.done": "Relinked \"{name}\".",
-  "workspace.changed.accepted": "Now using the changed file for \"{name}\". Bookmarks and annotations were kept; a calibration was cleared."
+  "workspace.changed.accepted": "Now using the changed file for \"{name}\". Bookmarks and annotations were kept; a calibration was cleared.",
+  "alignment.start": "Align with board",
+  "alignment.sync": "Sync views",
+  "alignment.clear": "Clear alignment",
+  "alignment.undo": "Undo point",
+  "alignment.pickBoard": "Pick point {count} on the board",
+  "alignment.pickDocument": "Pick point {count} in the document",
+  "alignment.error": "Alignment error: {error} mm",
+  "alignment.review": "Check that the points match.",
+  "alignment.spread": "Spread the points across the board.",
+  "alignment.paused": "Sync paused",
+  "alignment.sessionOnly": "Alignment could not be saved beside the board. Changes are available for this session."
 }

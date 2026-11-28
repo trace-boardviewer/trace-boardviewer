@@ -161,5 +161,16 @@
   "workspace.locate.plain": "Die Dokumente konnten nicht gefunden werden.",
   "workspace.locate.attached": "Die angehängten Dokumente konnten nicht gefunden werden.",
   "workspace.relink.done": "Erneut verknüpft: „{name}“.",
-  "workspace.changed.accepted": "Jetzt wird die geänderte Datei für „{name}“ verwendet. Lesezeichen und Anmerkungen bleiben erhalten; eine Kalibrierung wurde entfernt."
+  "workspace.changed.accepted": "Jetzt wird die geänderte Datei für „{name}“ verwendet. Lesezeichen und Anmerkungen bleiben erhalten; eine Kalibrierung wurde entfernt.",
+  "alignment.start": "An Platine ausrichten",
+  "alignment.sync": "Ansichten synchronisieren",
+  "alignment.clear": "Ausrichtung löschen",
+  "alignment.undo": "Punkt rückgängig",
+  "alignment.pickBoard": "Punkt {count} auf der Platine wählen",
+  "alignment.pickDocument": "Punkt {count} im Dokument wählen",
+  "alignment.error": "Ausrichtungsfehler: {error} mm",
+  "alignment.review": "Prüfen Sie, ob die Punkte übereinstimmen.",
+  "alignment.spread": "Verteilen Sie die Punkte über die Platine.",
+  "alignment.paused": "Synchronisierung pausiert",
+  "alignment.sessionOnly": "Die Ausrichtung konnte nicht neben der Platine gespeichert werden. Änderungen bleiben für diese Sitzung verfügbar."
 }

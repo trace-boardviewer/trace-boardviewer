@@ -35,6 +35,8 @@ import { NoteDialog } from './NoteDialog';
 import { noteEditorKey } from './note-draft';
 import { UnresolvedNotesDialog } from './UnresolvedNotes';
 import { SearchPanel } from './SearchPanel';
+import { PhotoLinkContext } from '../photo-link';
+import { PhotoAlignmentControls, usePhotoAlignment } from './PhotoAlignment';
 import { SplitLayout } from './SplitLayout';
 import { StatusBar } from './StatusBar';
 import { DocumentsTab, SchematicTab, SplitDocumentPane } from './Tabs';
@@ -344,6 +346,8 @@ export default function Shell({ api }: { api: WorkspaceApi }) {
   const counts = useMemo(() => ({ components: board?.components.length ?? 0, pins: board?.pins.length ?? 0, nets: board?.nets.length ?? 0 }), [board]);
   const unresolvedCount = useMemo(() => unresolvedNotes(board, state.notes).length, [board, state.notes]);
 
+  const alignmentVisible = split.enabled && activeTab !== 'schematic';
+  const alignment = usePhotoAlignment(api, side, docById.get(docSelected ?? ''), alignmentVisible);
   const boardArea = board && <div className="wsp-board-area" data-floating={focusLayout && panels.right}>
     <BoardPane api={api} side={side} onSide={setSide} netVisible={netVisible} onNetVisible={setNetVisible} measure={measure} onMeasure={setMeasure} viewCommand={viewCommand} command={command} initialCamera={boardCamera} onCameraRestore={onCameraRestore} onCameraChange={onCameraChange}
       settings={settings} onSettings={update} theme={theme} focusLayout={focusLayout} searchRef={searchRef} recentSelections={recentSelections} hasNote={hasNote} onEditNote={() => editNote()} onSelectComponent={onSelectComponent} onSelectPin={onSelectPin} onLocate={onLocate} onSearchActivated={onSearchActivated} />
@@ -353,7 +357,7 @@ export default function Shell({ api }: { api: WorkspaceApi }) {
   const documentsTab = (layout: 'aside' | 'strip') => <DocumentsTab api={api} selectedId={docSelected} chrome={chrome} layout={layout} focusNonce={pdfFocus} onSelect={pickDocument} onAttach={attach} onExport={() => setModal('export')} />;
   const rightPane = activeTab === 'schematic' ? schematicTab : activeTab === 'documents' ? documentsTab('strip')
     : <SplitDocumentPane api={api} selectedId={docSelected} chrome={chrome} focusNonce={pdfFocus} onPick={pickDocument} onAttach={attach} />;
-  const content = !board ? null : split.enabled ? <SplitLayout ratio={split.ratio} onRatio={ratio => actions.setSplit({ ratio })} left={boardArea} right={rightPane} />
+  const content = !board ? null : split.enabled ? <PhotoLinkContext.Provider value={alignment.link}><PhotoAlignmentControls alignment={alignment} /><SplitLayout ratio={split.ratio} onRatio={ratio => actions.setSplit({ ratio })} left={boardArea} right={rightPane} /></PhotoLinkContext.Provider>
     : activeTab === 'board' ? boardArea : activeTab === 'schematic' ? schematicTab : documentsTab('aside');
   const toasts: Array<{ id: number; kind: Notice['kind']; message: Message }> = [...state.notices, ...localToasts].slice(-3);
   // An error notice (a refused start-up, external or in-app open) is on screen until closed or timed out; the support dialog is a native

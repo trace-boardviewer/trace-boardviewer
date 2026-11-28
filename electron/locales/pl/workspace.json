@@ -161,5 +161,16 @@
   "workspace.locate.plain": "Nie udało się zlokalizować dokumentów.",
   "workspace.locate.attached": "Nie udało się zlokalizować załączonych dokumentów.",
   "workspace.relink.done": "Ponownie podłączono: „{name}”.",
-  "workspace.changed.accepted": "Teraz używany jest zmieniony plik dla „{name}”. Zakładki i adnotacje zostały zachowane; kalibracja została wyczyszczona."
+  "workspace.changed.accepted": "Teraz używany jest zmieniony plik dla „{name}”. Zakładki i adnotacje zostały zachowane; kalibracja została wyczyszczona.",
+  "alignment.start": "Dopasuj do płytki",
+  "alignment.sync": "Synchronizuj widoki",
+  "alignment.clear": "Usuń dopasowanie",
+  "alignment.undo": "Cofnij punkt",
+  "alignment.pickBoard": "Wybierz punkt {count} na płytce",
+  "alignment.pickDocument": "Wybierz punkt {count} w dokumencie",
+  "alignment.error": "Błąd dopasowania: {error} mm",
+  "alignment.review": "Sprawdź, czy punkty sobie odpowiadają.",
+  "alignment.spread": "Rozmieść punkty na całej płytce.",
+  "alignment.paused": "Synchronizacja wstrzymana",
+  "alignment.sessionOnly": "Nie można zapisać dopasowania obok płytki. Zmiany są dostępne w tej sesji."
 }

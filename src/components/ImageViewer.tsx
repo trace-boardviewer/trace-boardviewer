@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { drawAlignmentMarkers, PhotoLinkContext } from './photo-link';
+import { useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import {
   Bookmark as BookmarkIcon, Check, Eraser, Hand, ImageOff, LoaderCircle, Maximize2, MapPin, MoveHorizontal, PanelRight, Pencil, Ruler,
@@ -160,6 +161,8 @@ function useStateRef<T>(initial: T) {
 }
 
 export function ImageViewer(props: ImageViewerProps & ImageDraftProps) {
+  const photoLink = useContext(PhotoLinkContext);
+  const photoLinkRef = useRef(photoLink); photoLinkRef.current = photoLink;
   const { name, data, calibration, bookmarks, annotations, theme, motion, compact, draft, onDraftChange } = props;
   const { t, language } = useUi();
   // Measured millimetres in the decimal separator of the UI language, with the digits of the display (see formatMillimetres).
@@ -269,6 +272,8 @@ export function ImageViewer(props: ImageViewerProps & ImageDraftProps) {
       ctx.restore();
       ctx.setTransform(sx, 0, 0, sy, 0, 0);
       paintOverlay(ctx, palette, doc, view);
+      const link = photoLinkRef.current;
+      if (link?.pointPage === 0) drawAlignmentMarkers(ctx, link.documentPoints, point => imageToScreen(point, view, L.w, L.h));
     }
     if (zoomTextRef.current) zoomTextRef.current.textContent = formatZoom(view.scale, language);
     if (rotationTextRef.current) rotationTextRef.current.textContent = `${view.rotation}°`;
@@ -391,6 +396,7 @@ export function ImageViewer(props: ImageViewerProps & ImageDraftProps) {
       L.emitted.push(camera);
       if (L.emitted.length > 8) L.emitted.shift();
       latest.current.onCameraChange(camera);
+      photoLinkRef.current?.documentMoved({ point: L.view.center, zoom: L.view.scale, page: 0 });
     }
   };
   const schedule = (emit = false) => {
@@ -509,6 +515,10 @@ export function ImageViewer(props: ImageViewerProps & ImageDraftProps) {
     if (!doc) return;
     const point = screenToImage(screen, L.view, L.w, L.h);
     const inside = point.x >= 0 && point.y >= 0 && point.x <= doc.width && point.y <= doc.height;
+    if (photoLinkRef.current?.picking) {
+      if (inside) photoLinkRef.current.pickDocument(point, 0);
+      return;
+    }
     const current = toolRef.current;
     if (current === 'pan' || current === 'note') {
       const hit = hitTestMarker(markers(), screen, L.view, L.w, L.h, MARKER_RADIUS + 3);
@@ -709,7 +719,8 @@ export function ImageViewer(props: ImageViewerProps & ImageDraftProps) {
       case 'n': case 'N': chooseTool('note'); break;
       case 'b': case 'B': addBookmark(); break;
       case 'Enter': case ' ':
-        if (toolRef.current === 'pan') handled = false; else handleClick(L.hover ?? { x: L.w / 2, y: L.h / 2 });
+        if (photoLink?.picking) handleClick({ x: L.w / 2, y: L.h / 2 });
+        else if (toolRef.current === 'pan') handled = false; else handleClick(L.hover ?? { x: L.w / 2, y: L.h / 2 });
         break;
       case 'Escape':
         if (editorRef.current) requestCloseEditor();
@@ -806,6 +817,15 @@ export function ImageViewer(props: ImageViewerProps & ImageDraftProps) {
     schedulePaint();
   }, [theme]);
   // Props that only the painter reads: repaint once per commit instead of tracking each of them.
+  const linkedCamera = photoLink?.documentTarget;
+  useLayoutEffect(() => {
+    const L = live.current;
+    if (!linkedCamera || !L.doc) return;
+    cancelAnimation();
+    L.emit = false;
+    L.view = cameraToView({ x: linkedCamera.point.x, y: linkedCamera.point.y, zoom: linkedCamera.zoom, rotation: L.view.rotation, fit: 'none' }, L.doc.width, L.doc.height, L.w, L.h);
+    schedulePaint();
+  }, [linkedCamera, loaded, ready]);
   useEffect(() => { schedulePaint(); });
 
   useEffect(() => {
